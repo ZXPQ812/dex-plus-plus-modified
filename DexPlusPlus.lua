@@ -9,7 +9,7 @@
 
 local selection
 local nodes = {}
-local DexUI = {Scale = 1, Transparency = 0, Theme = "Dark", Windows = {}, Guis = {}} -- used by the Settings app
+local DexUI = {Scale = 1, Transparency = -1, Theme = "Dark", Windows = {}, Guis = {}} -- used by the Settings app
 
 local oldgame = game
 local game = workspace.Parent
@@ -15882,7 +15882,8 @@ Main = (function()
 			local result = original
 			if prop == "BackgroundTransparency" then
 				local colour = record.Original.BackgroundColor3 or obj.BackgroundColor3
-				if isSurface(colour) then result = original + (1 - original) * DexUI.Transparency end
+				-- -1 keeps the normal look; otherwise set visible surfaces to exactly this value
+				if DexUI.Transparency >= 0 and original <= 0.5 and isSurface(colour) then result = DexUI.Transparency end
 			else
 				result = tint(original)
 			end
@@ -15915,7 +15916,7 @@ Main = (function()
 		local function applyColours()
 			-- nothing is touched until a non-default look is picked
 			if not DexUI.Watch then
-				if DexUI.Theme == "Dark" and DexUI.Transparency == 0 then return end
+				if DexUI.Theme == "Dark" and DexUI.Transparency < 0 then return end
 				DexUI.Watch = watch
 				for gui in next,DexUI.Guis do watch(gui) end
 				return
@@ -15958,7 +15959,7 @@ Main = (function()
 
 		DexUI.Theme = tints[saved.Theme] and saved.Theme or "Dark"
 		DexUI.Scale = math.clamp(tonumber(saved.Scale) or 1, 0.8, 1.3)
-		DexUI.Transparency = math.clamp(tonumber(saved.Transparency) or 0, 0, 0.6)
+		DexUI.Transparency = math.clamp(tonumber(saved.Transparency) or -1, -1, 0.6)
 
 		local window = Lib.Window.new()
 		window:SetTitle("UI Settings")
@@ -16038,7 +16039,7 @@ Main = (function()
 		for i,t in ipairs(themes) do themeOptions[i] = {t[1],t[1]} end
 		section("Theme","Theme",themeOptions,applyColours)
 
-		section("Transparency","Transparency",{{"Off",0},{"15%",0.15},{"30%",0.3},{"45%",0.45},{"60%",0.6}},applyColours)
+		section("Transparency","Transparency",{{"Default",-1},{"0%",0},{"5%",0.05},{"15%",0.15},{"30%",0.3},{"45%",0.45},{"60%",0.6}},applyColours)
 
 		-- restore the saved look once the rest of the menu exists
 		task.defer(function()

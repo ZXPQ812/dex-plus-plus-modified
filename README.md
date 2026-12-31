@@ -34,7 +34,7 @@ Opens a window that lists every **TouchInterest**, **ClickDetector** and **Proxi
 - Things with the same type and path share one entry.
 
 ### Settings
-Change the **UI size** (zooms window contents), **theme** and **transparency**. Your choices are saved if your executor supports files.
+Change the **UI size** (zooms window contents), **theme** and **transparency**. Transparency goes from 0% (solid) to 60%, or Default for the normal look. Your choices are saved if your executor supports files.
 
 ## How to use
 
