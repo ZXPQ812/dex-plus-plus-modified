@@ -30,8 +30,21 @@ Opens a window that lists every **TouchInterest**, **ClickDetector** and **Proxi
 - **Fire** sets it off again (your executor needs the matching fire function).
 - **Copy Path** copies its path.
 - It detects only while the window is open.
+- Filter the list with the search box or the **Show** button.
 - Player accessories and body parts are ignored.
 - Things with the same type and path share one entry.
+
+### Scan
+Pick **TouchInterest**, **ClickDetector** and/or **ProximityPrompt**, then press **Scan** to list every one in the workspace. Filter the results by name, path or type. Up to 100 are shown at once.
+
+### Class search
+In the Explorer search bar, type `C:` and a class name:
+
+```
+C:Accessory
+C:Animation walk
+C:RemoteEvent || C:RemoteFunction
+```
 
 ### Settings
 Change the **UI size** (zooms window contents), **theme** and **transparency**. Transparency goes from 0% (solid) to 60%, or Default for the normal look. Your choices are saved if your executor supports files.
@@ -48,7 +61,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/ZXPQ812/dex-plus-plus
 ```
 
 2. Click the **Dex++** button at the top of the screen.
-3. Toggle **Anti-Remove Assets**, **Visualiser**, **Detector** or **Settings** in the app menu.
+3. Toggle **Anti-Remove Assets**, **Visualiser**, **Detector**, **Scan** or **Settings** in the app menu.
 
 ## Limitations
 

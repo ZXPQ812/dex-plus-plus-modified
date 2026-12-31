@@ -2952,6 +2952,34 @@ local EmbeddedModules = {
 				end,
 			}
 
+			-- "C:Animation walk" -> class "Animation", name "walk"
+			Explorer.ParseClassQuery = function(term)
+				local wanted,rest = string.match(term,"^[cC]:%s*([%w_]+)%s*(.*)$")
+				if not wanted then return end
+				wanted = string.lower(wanted)
+				for class in next,API.Classes do
+					if string.lower(class) == wanted then
+						return class,wanted,string.lower(rest)
+					end
+				end
+				return nil,wanted,string.lower(rest) -- not a full class name yet: match part of it
+			end
+
+			Explorer.ClassFilter = function(term)
+				local class,wanted,rest = Explorer.ParseClassQuery(term)
+				if not wanted then return end
+
+				local predicate = class and "isa(obj,'"..class.."')" or "find(lower(obj.ClassName),'"..wanted.."',1,true)"
+				if rest ~= "" then
+					predicate = predicate.." and find(lower(tostring(obj)),"..string.format("%q",rest)..",1,true)"
+				end
+
+				return {
+					Headers = {"local isa = game.IsA","local lower = string.lower","local find = string.find","local tostring = tostring"},
+					Predicate = "("..predicate..")"
+				}
+			end
+
 			Explorer.BuildSearchFunc = function(query)
 				local specFilterList,specMap = {},{}
 				local finalPredicate = ""
@@ -3049,7 +3077,10 @@ local EmbeddedModules = {
 						end
 
 						local qTerm = inQuotes(term)
-						if qTerm then
+						local classFilter = not qTerm and Explorer.ClassFilter(term)
+						if classFilter then
+							processFilter(classFilter)
+						elseif qTerm then
 							processFilter(Explorer.SearchFilters.Default(qTerm,true))
 						else
 							local x,y = find(term,"%S+")
@@ -3168,6 +3199,16 @@ return search]==]
 					local tostring = tostring
 
 					local lowerQuery = lower(query)
+					local class,wantedClass,wantedName = Explorer.ParseClassQuery(query)
+
+					local function matches(obj)
+						if not wantedClass then
+							return find(lower(tostring(obj)),lowerQuery,1,true)
+						end
+						local classOk
+						if class then classOk = obj:IsA(class) else classOk = find(lower(obj.ClassName),wantedClass,1,true) end
+						return classOk and find(lower(tostring(obj)),wantedName,1,true)
+					end
 
 					local function defaultSearch(root)
 						local expandedpar = false
@@ -3175,7 +3216,7 @@ return search]==]
 							local node = root[i]
 							local obj = node.Obj
 
-							if find(lower(tostring(obj)),lowerQuery,1,true) then
+							if matches(obj) then
 								expandTable[node] = 0
 								searchResults[node] = true
 								if not expandedpar then
@@ -15660,30 +15701,18 @@ Main = (function()
 		end
 	end
 
-	-- Detector: lists every TouchInterest / ClickDetector / ProximityPrompt the local player sets off
-	Main.CreateDetector = function()
+	-- Shared by Detector and Scan: TouchInterest / ClickDetector / ProximityPrompt helpers and cards
+	Main.InteractKit = function()
+		if Main.Kit then return Main.Kit end
+
+		local kit = {}
+		Main.Kit = kit
 		local player = service.Players.LocalPlayer
 		local theme = Settings.Theme
+		kit.Player = player
+		kit.Types = {"TouchInterest","ClickDetector","ProximityPrompt"}
 
-		local window = Lib.Window.new()
-		window:SetTitle("Detector")
-		window:Resize(350,350)
-
-		local list = Instance.new("ScrollingFrame")
-		list.Size = UDim2.new(1,0,1,-28)
-		list.BackgroundTransparency = 1
-		list.BorderSizePixel = 0
-		list.CanvasSize = UDim2.new(0,0,0,0)
-		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-		list.ScrollBarThickness = 8
-		list.Parent = window.GuiElems.Content
-
-		local layout = Instance.new("UIListLayout")
-		layout.Padding = UDim.new(0,4)
-		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.Parent = list
-
-		local function newText(class,parent,text,pos,size)
+		function kit.NewText(class,parent,text,pos,size)
 			local gui = Instance.new(class)
 			gui.BackgroundTransparency = 1
 			gui.BorderSizePixel = 0
@@ -15699,18 +15728,64 @@ Main = (function()
 			return gui
 		end
 
-		local function newButton(parent,text,pos,size)
-			local button = newText("TextButton",parent,text,pos,size)
+		function kit.NewButton(parent,text,pos,size)
+			local button = kit.NewText("TextButton",parent,text,pos,size)
 			button.BackgroundTransparency = 0
 			button.BackgroundColor3 = theme.Button
 			button.TextXAlignment = Enum.TextXAlignment.Center
 			return button
 		end
 
-		local entries,entryCount,order = {},0,0
+		function kit.NewList(parent,pos,size)
+			local list = Instance.new("ScrollingFrame")
+			list.Position = pos
+			list.Size = size
+			list.BackgroundTransparency = 1
+			list.BorderSizePixel = 0
+			list.CanvasSize = UDim2.new(0,0,0,0)
+			list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			list.ScrollBarThickness = 8
+			list.Parent = parent
+
+			local layout = Instance.new("UIListLayout")
+			layout.Padding = UDim.new(0,4)
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Parent = list
+			return list
+		end
+
+		-- search box plus a button that cycles All -> each type
+		function kit.NewFilterBar(parent,y,changed)
+			local bar = {Type = "All", Text = ""}
+
+			local box = kit.NewText("TextBox",parent,"",UDim2.new(0,4,0,y),UDim2.new(1,-124,0,20))
+			box.BackgroundTransparency = 0
+			box.BackgroundColor3 = theme.TextBox
+			box.PlaceholderText = " Search name or path"
+			box.ClearTextOnFocus = false
+			box:GetPropertyChangedSignal("Text"):Connect(function()
+				bar.Text = string.lower(box.Text)
+				changed()
+			end)
+
+			local order = {"All","TouchInterest","ClickDetector","ProximityPrompt"}
+			local button = kit.NewButton(parent,"Show: All",UDim2.new(1,-116,0,y),UDim2.new(0,112,0,20))
+			button.MouseButton1Click:Connect(function()
+				bar.Type = order[table.find(order,bar.Type) % #order + 1]
+				button.Text = bar.Type == "All" and "Show: All" or bar.Type
+				changed()
+			end)
+
+			function bar.Matches(kind,searchText)
+				if bar.Type ~= "All" and bar.Type ~= kind then return false end
+				return bar.Text == "" or string.find(searchText,bar.Text,1,true) ~= nil
+			end
+
+			return bar
+		end
 
 		-- accessories and body parts of any player (or anything worn) are ignored
-		local function onCharacter(part)
+		function kit.OnCharacter(part)
 			if part:FindFirstAncestorWhichIsA("Accoutrement") then return true end
 			local current = part
 			while current and current ~= workspace do
@@ -15720,7 +15795,7 @@ Main = (function()
 			return false
 		end
 
-		local function getPath(obj)
+		function kit.GetPath(obj)
 			local path = Explorer.GetInstancePath(obj)
 			return (path:gsub('^game:GetService%("Workspace"%)',"workspace"))
 		end
@@ -15730,12 +15805,11 @@ Main = (function()
 			if not obj:IsDescendantOf(game) then return "Gone" end
 			if kind == "TouchInterest" then
 				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-				local part = obj
 				if not firetouchinterest then return "Unsupported" end
-				if not root or not part then return "Failed" end
-				firetouchinterest(root,part,0)
+				if not root then return "Failed" end
+				firetouchinterest(root,obj,0)
 				task.wait()
-				firetouchinterest(root,part,1)
+				firetouchinterest(root,obj,1)
 			elseif kind == "ClickDetector" then
 				if not fireclickdetector then return "Unsupported" end
 				fireclickdetector(obj)
@@ -15751,11 +15825,75 @@ Main = (function()
 			task.delay(1,function() button.Text = original end)
 		end
 
-		local function record(kind,obj)
-			-- one entry per type and path, so the same thing is never listed twice
+		-- returns name, description and path for one object
+		function kit.Describe(kind,obj)
 			local target = obj
 			if kind == "TouchInterest" then target = obj:FindFirstChildOfClass("TouchTransmitter") or obj end
-			local path = getPath(target)
+			local parentName = target.Parent and target.Parent.Name or "nil"
+			local name = (kind == "TouchInterest" and "TouchInterest" or obj.Name).." ("..parentName..")"
+			local description = kind.." on "..parentName
+			if kind == "ProximityPrompt" then
+				description = description.." | "..obj.ActionText.." "..obj.ObjectText
+			end
+			return name,description,kit.GetPath(target)
+		end
+
+		function kit.NewCard(list,kind,name,description,path,getObj)
+			local frame = Instance.new("Frame")
+			frame.Size = UDim2.new(1,-10,0,80)
+			frame.BackgroundColor3 = theme.Main2
+			frame.BorderColor3 = theme.Outline1
+
+			local title = kit.NewText("TextLabel",frame,"Name: "..name,UDim2.new(0,6,0,2),UDim2.new(1,-12,0,18))
+			title.Font = Enum.Font.SourceSansBold
+			kit.NewText("TextLabel",frame,"Description: "..description,UDim2.new(0,6,0,20),UDim2.new(1,-12,0,18))
+			local pathLabel = kit.NewText("TextLabel",frame,path,UDim2.new(0,6,0,38),UDim2.new(1,-12,0,16))
+			pathLabel.TextTransparency = 0.35
+
+			local fireButton = kit.NewButton(frame,"Fire",UDim2.new(0,6,0,57),UDim2.new(0.5,-9,0,19))
+			fireButton.MouseButton1Click:Connect(function()
+				local ok,result = pcall(fire,kind,getObj())
+				flash(fireButton,ok and result or "Failed","Fire")
+			end)
+
+			local copyButton = kit.NewButton(frame,"Copy Path",UDim2.new(0.5,3,0,57),UDim2.new(0.5,-9,0,19))
+			copyButton.MouseButton1Click:Connect(function()
+				local ok = env.setclipboard and pcall(env.setclipboard,path)
+				flash(copyButton,ok and "Copied" or "Unsupported","Copy Path")
+			end)
+
+			frame.Parent = list
+			return frame,title
+		end
+
+		return kit
+	end
+
+	-- Detector: lists every TouchInterest / ClickDetector / ProximityPrompt the local player sets off
+	Main.CreateDetector = function()
+		local kit = Main.InteractKit()
+		local player = kit.Player
+
+		local window = Lib.Window.new()
+		window:SetTitle("Detector")
+		window:Resize(350,350)
+		local content = window.GuiElems.Content
+
+		local entries,entryCount,order = {},0,0
+		local bar
+
+		local function applyFilter()
+			for _,entry in next,entries do
+				entry.Frame.Visible = bar.Matches(entry.Kind,entry.Search)
+			end
+		end
+		bar = kit.NewFilterBar(content,4,applyFilter)
+
+		local list = kit.NewList(content,UDim2.new(0,0,0,28),UDim2.new(1,0,1,-56))
+
+		local function record(kind,obj)
+			-- one entry per type and path, so the same thing is never listed twice
+			local name,description,path = kit.Describe(kind,obj)
 			local key = kind.."|"..path
 
 			local entry = entries[key]
@@ -15773,43 +15911,17 @@ Main = (function()
 
 			if entryCount >= 100 then return end
 
-			local parentName = target.Parent and target.Parent.Name or "nil"
-			local name = (kind == "TouchInterest" and "TouchInterest" or obj.Name).." ("..parentName..")"
-			local description = kind.." on "..parentName
-			if kind == "ProximityPrompt" then
-				description = description.." | "..obj.ActionText.." "..obj.ObjectText
-			end
-			local frame = Instance.new("Frame")
-			frame.Size = UDim2.new(1,-10,0,80)
-			frame.BackgroundColor3 = theme.Main2
-			frame.BorderColor3 = theme.Outline1
+			entry = {Obj = obj, Kind = kind, Name = name, Count = 1, Last = os.clock()}
+			entry.Search = string.lower(name.." "..description.." "..path)
+			entry.Frame,entry.Title = kit.NewCard(list,kind,name,description,path,function() return entry.Obj end)
 			order = order - 1
-			frame.LayoutOrder = order
-
-			local title = newText("TextLabel",frame,"Name: "..name,UDim2.new(0,6,0,2),UDim2.new(1,-12,0,18))
-			title.Font = Enum.Font.SourceSansBold
-			newText("TextLabel",frame,"Description: "..description,UDim2.new(0,6,0,20),UDim2.new(1,-12,0,18))
-			local pathLabel = newText("TextLabel",frame,path,UDim2.new(0,6,0,38),UDim2.new(1,-12,0,16))
-			pathLabel.TextTransparency = 0.35
-
-			local fireButton = newButton(frame,"Fire",UDim2.new(0,6,0,57),UDim2.new(0.5,-9,0,19))
-			fireButton.MouseButton1Click:Connect(function()
-				local ok,result = pcall(fire,kind,entries[key] and entries[key].Obj or obj)
-				flash(fireButton,ok and result or "Failed","Fire")
-			end)
-
-			local copyButton = newButton(frame,"Copy Path",UDim2.new(0.5,3,0,57),UDim2.new(0.5,-9,0,19))
-			copyButton.MouseButton1Click:Connect(function()
-				local ok = env.setclipboard and pcall(env.setclipboard,path)
-				flash(copyButton,ok and "Copied" or "Unsupported","Copy Path")
-			end)
-
-			frame.Parent = list
-			entries[key] = {Obj = obj, Frame = frame, Title = title, Name = name, Count = 1, Last = os.clock()}
+			entry.Frame.LayoutOrder = order
+			entry.Frame.Visible = bar.Matches(kind,entry.Search)
+			entries[key] = entry
 			entryCount = entryCount + 1
 		end
 
-		local clearButton = newButton(window.GuiElems.Content,"Clear",UDim2.new(0,4,1,-24),UDim2.new(1,-8,0,20))
+		local clearButton = kit.NewButton(content,"Clear",UDim2.new(0,4,1,-24),UDim2.new(1,-8,0,20))
 		clearButton.MouseButton1Click:Connect(function()
 			for _,entry in next,entries do entry.Frame:Destroy() end
 			table.clear(entries)
@@ -15828,10 +15940,10 @@ Main = (function()
 			if obj:IsA("TouchTransmitter") then
 				-- hook the part once, even if it has several TouchInterests
 				local part = obj.Parent
-				if not part or not part:IsA("BasePart") or hooked[part] or onCharacter(part) then return end
+				if not part or not part:IsA("BasePart") or hooked[part] or kit.OnCharacter(part) then return end
 				hooked[part] = true
 				connections[#connections+1] = part.Touched:Connect(function(hit)
-					if fromMe(hit) and not onCharacter(part) then pcall(record,"TouchInterest",part) end
+					if fromMe(hit) and not kit.OnCharacter(part) then pcall(record,"TouchInterest",part) end
 				end)
 			elseif obj:IsA("ClickDetector") and not hooked[obj] then
 				hooked[obj] = true
@@ -15868,6 +15980,115 @@ Main = (function()
 		window.OnDeactivate:Connect(function()
 			-- only stop when really closed, not when the side panel is hidden
 			if window.Closed then stop() end
+		end)
+
+		return window
+	end
+
+	-- Scan: finds every object of the chosen types in the workspace
+	Main.CreateScan = function()
+		local kit = Main.InteractKit()
+		local shown = 100 -- cards drawn at once, the search narrows the rest down
+
+		local window = Lib.Window.new()
+		window:SetTitle("Scan")
+		window:Resize(350,400)
+		local content = window.GuiElems.Content
+
+		local wanted = {TouchInterest = true, ClickDetector = true, ProximityPrompt = true}
+		for i,kind in ipairs(kit.Types) do
+			local button = kit.NewButton(content,"",UDim2.new((i-1)/3,3,0,4),UDim2.new(1/3,-6,0,20))
+			local function mark() button.Text = (wanted[kind] and "[x] " or "[ ] ")..kind end
+			button.MouseButton1Click:Connect(function()
+				wanted[kind] = not wanted[kind]
+				mark()
+			end)
+			mark()
+		end
+
+		local scanButton = kit.NewButton(content,"Scan",UDim2.new(0,4,0,28),UDim2.new(1,-8,0,22))
+		local results = {}
+		local bar,status,list
+		local drawToken = 0
+		local scanning = false
+
+		local function draw()
+			drawToken = drawToken + 1
+			local token = drawToken
+			-- wait for typing to pause before rebuilding
+			task.delay(0.25,function()
+				if token ~= drawToken then return end
+				for _,child in ipairs(list:GetChildren()) do
+					if child:IsA("Frame") then child:Destroy() end
+				end
+
+				local matches,drawn = 0,0
+				for _,result in ipairs(results) do
+					if bar.Matches(result.Kind,result.Search) then
+						matches = matches + 1
+						if drawn < shown then
+							local ok = pcall(function()
+								local name,description,path = kit.Describe(result.Kind,result.Obj)
+								local frame = kit.NewCard(list,result.Kind,name,description,path,function() return result.Obj end)
+								frame.LayoutOrder = matches
+							end)
+							if ok then drawn = drawn + 1 end
+						end
+					end
+				end
+
+				status.Text = "Found "..#results.." | matching "..matches..(matches > drawn and " | showing "..drawn or "")
+			end)
+		end
+
+		bar = kit.NewFilterBar(content,54,draw)
+		status = kit.NewText("TextLabel",content,"Pick the types, then press Scan",UDim2.new(0,6,0,76),UDim2.new(1,-12,0,18))
+		list = kit.NewList(content,UDim2.new(0,0,0,96),UDim2.new(1,0,1,-98))
+
+		local function scan()
+			table.clear(results)
+			local seen = {}
+			local descendants = workspace:GetDescendants()
+
+			for i,obj in ipairs(descendants) do
+				local kind,target
+				if obj:IsA("TouchTransmitter") then
+					local part = obj.Parent
+					if part and part:IsA("BasePart") and not seen[part] and not kit.OnCharacter(part) then
+						seen[part] = true
+						kind,target = "TouchInterest",part
+					end
+				elseif obj:IsA("ClickDetector") then
+					kind,target = "ClickDetector",obj
+				elseif obj:IsA("ProximityPrompt") then
+					kind,target = "ProximityPrompt",obj
+				end
+
+				if kind and wanted[kind] then
+					local text = target.Name.." "..target:GetFullName()
+					if kind == "ProximityPrompt" then text = text.." "..target.ActionText.." "..target.ObjectText end
+					results[#results+1] = {Kind = kind, Obj = target, Search = string.lower(kind.." "..text)}
+				end
+
+				-- pause now and then so big games don't freeze
+				if i % 3000 == 0 then
+					status.Text = "Scanning... "..math.floor(i/#descendants*100).."%"
+					task.wait()
+				end
+			end
+
+			table.sort(results,function(a,b) return a.Search < b.Search end)
+		end
+
+		scanButton.MouseButton1Click:Connect(function()
+			if scanning then return end
+			scanning = true
+			scanButton.Text = "Scanning..."
+			local ok,err = pcall(scan)
+			if not ok then warn("Scan: "..tostring(err)) end
+			scanning = false
+			scanButton.Text = "Scan"
+			draw()
 		end)
 
 		return window
@@ -16224,6 +16445,8 @@ Main = (function()
 		end})
 
 		Main.CreateApp({Name = "Detector", IconMap = Explorer.ClassIcons, Icon = "ProximityPrompt", Window = Main.CreateDetector()})
+
+		Main.CreateApp({Name = "Scan", IconMap = Explorer.ClassIcons, Icon = "ClickDetector", Window = Main.CreateScan()})
 
 		Main.CreateApp({Name = "Settings", IconMap = Explorer.ClassIcons, Icon = "Configuration", Window = Main.CreateCustomize()})
 
