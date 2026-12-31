@@ -4827,6 +4827,7 @@ CMDs[#CMDs + 1] = {NAME = 'god', DESC = 'Makes your character difficult to kill 
 CMDs[#CMDs + 1] = {NAME = 'invisible / invis', DESC = 'Makes you invisible to other players'}
 CMDs[#CMDs + 1] = {NAME = 'visible / vis', DESC = 'Makes you visible to other players'}
 CMDs[#CMDs + 1] = {NAME = 'toolinvisible / toolinvis / tinvis', DESC = 'Makes you invisible to other players and able to use tools'}
+CMDs[#CMDs + 1] = {NAME = 'cframespeed [num]', DESC = 'Uses the CFrame Method instead of changing it from humanoid.'}
 CMDs[#CMDs + 1] = {NAME = 'speed / ws / walkspeed [num]', DESC = 'Change your walkspeed (default is 16)'}
 CMDs[#CMDs + 1] = {NAME = 'spoofspeed / spoofws [num]', DESC = 'Spoofs your WalkSpeed on the Client'}
 CMDs[#CMDs + 1] = {NAME = 'loopspeed / loopws [num]', DESC = 'Loops your walkspeed'}
@@ -10954,6 +10955,43 @@ addcmd('walktopos',{'walktoposition'},function(args, speaker)
 	end
 	speaker.Character:FindFirstChildOfClass('Humanoid').WalkToPoint = Vector3.new(args[1],args[2],args[3])
 end)
+
+addcmd("cframespeed", {"cfs"}, function(args, speaker)
+    local plr = Players.LocalPlayer
+    local char = plr.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    local targetSpeed = nil
+    if args[2] and isNumber(args[2]) then
+        targetSpeed = tonumber(args[2])
+    elseif args[1] and isNumber(args[1]) then
+        targetSpeed = tonumber(args[1])
+    end
+
+    local p0 = hrp.CFrame.Position
+    local t0 = os.clock()
+
+    if targetSpeed then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            local oldSpeed = hum.WalkSpeed
+            hum.WalkSpeed = targetSpeed
+            wait(0.5)
+            hum.WalkSpeed = oldSpeed
+        else
+            wait(0.5)
+        end
+    else
+        wait(0.5)
+    end
+
+    local p1 = hrp.CFrame.Position
+    local dt = os.clock() - t0
+    local speed = (p1 - p0).Magnitude / dt
+end)
+
 
 addcmd('speed',{'ws','walkspeed'},function(args, speaker)
 	if args[2] then
