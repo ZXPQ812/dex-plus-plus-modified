@@ -11,6 +11,31 @@ local selection
 local nodes = {}
 local DexUI = {Scale = 1, Transparency = -1, Theme = "Dark", Windows = {}, Guis = {}} -- used by the Settings app
 
+-- only one Dex at a time: close the previous one before this one starts
+do
+	local shared = (getgenv and getgenv()) or _G
+	if shared.DexPlusCleanup then pcall(shared.DexPlusCleanup) end
+
+	-- also sweep up windows left by older versions, which have no cleanup function
+	local containers = {}
+	pcall(function() containers[#containers+1] = gethui() end)
+	pcall(function() containers[#containers+1] = workspace.Parent:GetService("CoreGui") end)
+	pcall(function() containers[#containers+1] = workspace.Parent:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui") end)
+	for _,container in next,containers do
+		pcall(function()
+			for _,gui in ipairs(container:GetChildren()) do
+				if string.sub(gui.Name,1,5) == "_DPP_" then pcall(gui.Destroy,gui) end
+			end
+		end)
+	end
+
+	shared.DexPlusCleanup = function()
+		if DexUI.Shutdown then pcall(DexUI.Shutdown) end
+		DexUI.Dead = true
+		for gui in next,DexUI.Guis do pcall(gui.Destroy,gui) end
+	end
+end
+
 local oldgame = game
 local game = workspace.Parent
 
@@ -2682,6 +2707,16 @@ local EmbeddedModules = {
 						task.wait(0.25)
 					end
 				end)
+			end
+
+			Explorer.Shutdown = function()
+				if descendantAddedCon then descendantAddedCon:Disconnect() end
+				if descendantRemovingCon then descendantRemovingCon:Disconnect() end
+				if itemChangedCon then itemChangedCon:Disconnect() end
+				for _,cons in next,nilCons do
+					for i = 1,#cons do cons[i]:Disconnect() end
+				end
+				selection:SetTable({})
 			end
 
 			Explorer.GetInstancePath = function(obj)
@@ -14524,6 +14559,7 @@ Main = (function()
 
 	Main.SecureGui = function(gui)
 		--warn("Secured: "..gui.Name)
+		if DexUI.Dead then return end -- this Dex was replaced by a newer one
 		if not DexUI.Guis[gui] then
 			DexUI.Guis[gui] = true
 			if DexUI.Watch then DexUI.Watch(gui) end
@@ -16051,6 +16087,12 @@ Main = (function()
 	end
 
 	Main.CreateMainGui = function()
+		-- used when a newer Dex is loaded: switch every app off, then stop watching the game
+		DexUI.Shutdown = function()
+			for _,app in next,Main.MenuApps do pcall(app.Disable) end
+			pcall(Explorer.Shutdown)
+		end
+
 		local gui = create({
 			{1,"ScreenGui",{IgnoreGuiInset=true,Name="MainMenu",}},
 			{2,"TextButton",{AnchorPoint=Vector2.new(0.5,0),AutoButtonColor=false,BackgroundColor3=Color3.new(0.17647059261799,0.17647059261799,0.17647059261799),BorderSizePixel=0,Font=4,Name="OpenButton",Parent={1},Position=UDim2.new(0.5,0,0,2),Size=UDim2.new(0,55,0,32),Text="Dex++",TextColor3=Color3.new(1,1,1),TextSize=16,TextTransparency=0.20000000298023,}},

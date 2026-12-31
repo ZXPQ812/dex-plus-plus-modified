@@ -36,6 +36,9 @@ Opens a window that lists every **TouchInterest**, **ClickDetector** and **Proxi
 ### Settings
 Change the **UI size** (zooms window contents), **theme** and **transparency**. Transparency goes from 0% (solid) to 60%, or Default for the normal look. Your choices are saved if your executor supports files.
 
+### One Dex at a time
+Running the script again closes the old Dex before loading the new one.
+
 ## How to use
 
 1. Run `DexPlusPlus.lua`, or load it from GitHub:
