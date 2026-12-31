@@ -23,16 +23,24 @@ Shows a see-through **red copy** of removed parts where they used to be.
 - The copies are client-side only, so other players don't see them.
 - If the real object comes back, its copy disappears.
 
+### Detector
+Opens a window that lists every **TouchInterest**, **ClickDetector** and **ProximityPrompt** you set off.
+
+- Each entry shows its name, a description and its path.
+- **Fire** sets it off again (your executor needs the matching fire function).
+- **Copy Path** copies its path.
+- It detects only while the window is open.
+
 ## How to use
 
-1. Run `DexPlusPlus.lua`, or load it from GitHub (replace `YOUR_USERNAME` and `main` if yours differ):
+1. Run `DexPlusPlus.lua`, or load it from GitHub:
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/ZXPQ812/dex-plus-plus-modified/main/DexPlusPlus.lua"))()
 ```
 
 2. Click the **Dex++** button at the top of the screen.
-3. Toggle **Anti-Remove Assets** or **Visualiser** in the app menu.
+3. Toggle **Anti-Remove Assets**, **Visualiser** or **Detector** in the app menu.
 
 ## Limitations
 

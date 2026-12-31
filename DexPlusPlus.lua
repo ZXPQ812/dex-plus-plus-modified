@@ -15617,6 +15617,204 @@ Main = (function()
 		end
 	end
 
+	-- Detector: lists every TouchInterest / ClickDetector / ProximityPrompt the local player sets off
+	Main.CreateDetector = function()
+		local player = service.Players.LocalPlayer
+		local theme = Settings.Theme
+
+		local window = Lib.Window.new()
+		window:SetTitle("Detector")
+		window:Resize(350,350)
+
+		local list = Instance.new("ScrollingFrame")
+		list.Size = UDim2.new(1,0,1,-28)
+		list.BackgroundTransparency = 1
+		list.BorderSizePixel = 0
+		list.CanvasSize = UDim2.new(0,0,0,0)
+		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		list.ScrollBarThickness = 8
+		list.Parent = window.GuiElems.Content
+
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0,4)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = list
+
+		local function newText(class,parent,text,pos,size)
+			local gui = Instance.new(class)
+			gui.BackgroundTransparency = 1
+			gui.BorderSizePixel = 0
+			gui.Position = pos
+			gui.Size = size
+			gui.Font = Enum.Font.SourceSans
+			gui.TextSize = 14
+			gui.TextColor3 = theme.Text
+			gui.TextXAlignment = Enum.TextXAlignment.Left
+			gui.TextTruncate = Enum.TextTruncate.AtEnd
+			gui.Text = text
+			gui.Parent = parent
+			return gui
+		end
+
+		local function newButton(parent,text,pos,size)
+			local button = newText("TextButton",parent,text,pos,size)
+			button.BackgroundTransparency = 0
+			button.BackgroundColor3 = theme.Button
+			button.TextXAlignment = Enum.TextXAlignment.Center
+			return button
+		end
+
+		local entries,entryCount,order = {},0,0
+
+		local function getPath(obj)
+			local path = Explorer.GetInstancePath(obj)
+			return (path:gsub('^game:GetService%("Workspace"%)',"workspace"))
+		end
+
+		local function fire(kind,obj)
+			if not obj:IsDescendantOf(game) then return "Gone" end
+			if kind == "TouchInterest" then
+				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+				local part = obj.Parent
+				if not firetouchinterest then return "Unsupported" end
+				if not root or not part then return "Failed" end
+				firetouchinterest(root,part,0)
+				task.wait()
+				firetouchinterest(root,part,1)
+			elseif kind == "ClickDetector" then
+				if not fireclickdetector then return "Unsupported" end
+				fireclickdetector(obj)
+			else
+				if not fireproximityprompt then return "Unsupported" end
+				fireproximityprompt(obj)
+			end
+			return "Fired"
+		end
+
+		local function flash(button,text,original)
+			button.Text = text
+			task.delay(1,function() button.Text = original end)
+		end
+
+		local function record(kind,obj)
+			local entry = entries[obj]
+			if entry then
+				-- same thing again: count it and move it to the top, at most twice a second
+				if os.clock() - entry.Last < 0.5 then return end
+				entry.Last = os.clock()
+				entry.Count = entry.Count + 1
+				order = order - 1
+				entry.Frame.LayoutOrder = order
+				entry.Title.Text = "Name: "..entry.Name.."  (x"..entry.Count..")"
+				return
+			end
+
+			if entryCount >= 100 then return end
+
+			local parentName = obj.Parent and obj.Parent.Name or "nil"
+			local name = obj.Name.." ("..parentName..")"
+			local description = kind.." on "..parentName
+			if kind == "ProximityPrompt" then
+				description = description.." | "..obj.ActionText.." "..obj.ObjectText
+			end
+			local path = getPath(obj)
+
+			local frame = Instance.new("Frame")
+			frame.Size = UDim2.new(1,-10,0,80)
+			frame.BackgroundColor3 = theme.Main2
+			frame.BorderColor3 = theme.Outline1
+			order = order - 1
+			frame.LayoutOrder = order
+
+			local title = newText("TextLabel",frame,"Name: "..name,UDim2.new(0,6,0,2),UDim2.new(1,-12,0,18))
+			title.Font = Enum.Font.SourceSansBold
+			newText("TextLabel",frame,"Description: "..description,UDim2.new(0,6,0,20),UDim2.new(1,-12,0,18))
+			local pathLabel = newText("TextLabel",frame,path,UDim2.new(0,6,0,38),UDim2.new(1,-12,0,16))
+			pathLabel.TextTransparency = 0.35
+
+			local fireButton = newButton(frame,"Fire",UDim2.new(0,6,0,57),UDim2.new(0.5,-9,0,19))
+			fireButton.MouseButton1Click:Connect(function()
+				local ok,result = pcall(fire,kind,obj)
+				flash(fireButton,ok and result or "Failed","Fire")
+			end)
+
+			local copyButton = newButton(frame,"Copy Path",UDim2.new(0.5,3,0,57),UDim2.new(0.5,-9,0,19))
+			copyButton.MouseButton1Click:Connect(function()
+				local ok = env.setclipboard and pcall(env.setclipboard,path)
+				flash(copyButton,ok and "Copied" or "Unsupported","Copy Path")
+			end)
+
+			frame.Parent = list
+			entries[obj] = {Frame = frame, Title = title, Name = name, Count = 1, Last = os.clock()}
+			entryCount = entryCount + 1
+		end
+
+		local clearButton = newButton(window.GuiElems.Content,"Clear",UDim2.new(0,4,1,-24),UDim2.new(1,-8,0,20))
+		clearButton.MouseButton1Click:Connect(function()
+			for _,entry in next,entries do entry.Frame:Destroy() end
+			table.clear(entries)
+			entryCount = 0
+		end)
+
+		local connections,hooked
+		local running = false
+
+		local function fromMe(hit)
+			local character = player.Character
+			return character ~= nil and hit:IsDescendantOf(character)
+		end
+
+		local function watch(obj)
+			if hooked[obj] then return end
+
+			if obj:IsA("TouchTransmitter") then
+				local part = obj.Parent
+				-- your own tools and body parts don't count
+				if not part or not part:IsA("BasePart") or fromMe(part) then return end
+				hooked[obj] = true
+				connections[#connections+1] = part.Touched:Connect(function(hit)
+					if fromMe(hit) and not fromMe(part) then pcall(record,"TouchInterest",obj) end
+				end)
+			elseif obj:IsA("ClickDetector") then
+				hooked[obj] = true
+				local function clicked(who)
+					if who == player then pcall(record,"ClickDetector",obj) end
+				end
+				connections[#connections+1] = obj.MouseClick:Connect(clicked)
+				connections[#connections+1] = obj.RightMouseClick:Connect(clicked)
+			end
+		end
+
+		local function start()
+			if running then return end
+			running = true
+			connections,hooked = {},{}
+
+			connections[#connections+1] = service.ProximityPromptService.PromptTriggered:Connect(function(prompt,who)
+				if who == player then pcall(record,"ProximityPrompt",prompt) end
+			end)
+			connections[#connections+1] = workspace.DescendantAdded:Connect(function(obj) pcall(watch,obj) end)
+
+			for _,obj in ipairs(workspace:GetDescendants()) do
+				pcall(watch,obj)
+			end
+		end
+
+		local function stop()
+			if not running then return end
+			running = false
+			for i = 1,#connections do connections[i]:Disconnect() end
+		end
+
+		window.OnActivate:Connect(start)
+		window.OnDeactivate:Connect(function()
+			-- only stop when really closed, not when the side panel is hidden
+			if window.Closed then stop() end
+		end)
+
+		return window
+	end
+
 	Main.CreateMainGui = function()
 		local gui = create({
 			{1,"ScreenGui",{IgnoreGuiInset=true,Name="MainMenu",}},
@@ -15747,6 +15945,8 @@ Main = (function()
 			if enabled then Main.MenuApps["Anti-Remove Assets"].Enable() end
 			Explorer.SetVisualiser(enabled)
 		end})
+
+		Main.CreateApp({Name = "Detector", IconMap = Explorer.ClassIcons, Icon = "ProximityPrompt", Window = Main.CreateDetector()})
 
 		Main.CreateApp({Name = "Notepad", IconMap = Main.LargeIcons, Icon = "Script_Viewer", Window = ScriptViewer.Window})
 
