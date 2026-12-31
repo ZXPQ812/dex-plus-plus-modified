@@ -11152,9 +11152,9 @@ addcmd('oldconsole',{},function(args, speaker)
 	notify('Console','Press F9 to open the console')
 end)
 
-addcmd("explorer", {"dex"}, function(args, speaker)
+addcmd("dexmod", {"dmod"}, function(args, speaker)
     notify("Wassup Boi", "Modded DEX is loading...")
-    tryLoading("")
+    tryLoading("https://raw.githubusercontent.com/ZXPQ812/dex-plus-plus-modified/refs/heads/main/DexPlusPlus.lua")
 end)
 
 addcmd("explorer", {"dex"}, function(args, speaker)
