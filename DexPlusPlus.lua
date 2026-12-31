@@ -9,6 +9,7 @@
 
 local selection
 local nodes = {}
+local DexUI = {Scale = 1, Transparency = 0, Theme = "Dark", Windows = {}, Guis = {}} -- used by the Settings app
 
 local oldgame = game
 local game = workspace.Parent
@@ -1181,8 +1182,8 @@ local EmbeddedModules = {
 			end
 
 			Explorer.UpdateView = function()
-				local maxNodes = math.ceil(treeFrame.AbsoluteSize.Y / 20)
-				local maxX = treeFrame.AbsoluteSize.X
+				local maxNodes = math.ceil(treeFrame.AbsoluteSize.Y / 20 / DexUI.Scale)
+				local maxX = treeFrame.AbsoluteSize.X / DexUI.Scale
 				local totalWidth = Explorer.ViewWidth + Explorer.FreeWidth
 
 				scrollV.VisibleSpace = maxNodes
@@ -1528,7 +1529,7 @@ local EmbeddedModules = {
 			end
 
 			Explorer.Refresh = function()
-				local maxNodes = math.max(math.ceil((treeFrame.AbsoluteSize.Y) / 20), 0)	
+				local maxNodes = math.max(math.ceil((treeFrame.AbsoluteSize.Y) / 20 / DexUI.Scale), 0)	
 				local renameNodeVisible = false
 				local isa = game.IsA
 
@@ -7052,6 +7053,8 @@ return search]==]
 						OnRestore = Lib.Signal.new()
 					},mt)
 					obj.Gui = createGui(obj)
+					DexUI.Windows[#DexUI.Windows+1] = obj
+					if DexUI.ScaleWindow then DexUI.ScaleWindow(obj) end
 					return obj
 				end
 
@@ -11782,7 +11785,7 @@ return search]==]
 			end
 
 			Properties.UpdateView = function()
-				local maxEntries = math.ceil(propsFrame.AbsoluteSize.Y / 23)
+				local maxEntries = math.ceil(propsFrame.AbsoluteSize.Y / 23 / DexUI.Scale)
 				local maxX = propsFrame.AbsoluteSize.X
 				local totalWidth = Properties.ViewWidth + Properties.MinInputWidth
 
@@ -12673,7 +12676,7 @@ return search]==]
 			end
 
 			Properties.Refresh = function()
-				local maxEntries = math.max(math.ceil((propsFrame.AbsoluteSize.Y) / 23),0)	
+				local maxEntries = math.max(math.ceil((propsFrame.AbsoluteSize.Y) / 23 / DexUI.Scale),0)	
 				local maxX = propsFrame.AbsoluteSize.X
 				local valueWidth = math.max(Properties.MinInputWidth,maxX-Properties.ViewWidth)
 				local inputPropVisible = false
@@ -14521,6 +14524,10 @@ Main = (function()
 
 	Main.SecureGui = function(gui)
 		--warn("Secured: "..gui.Name)
+		if not DexUI.Guis[gui] then
+			DexUI.Guis[gui] = true
+			if DexUI.Watch then DexUI.Watch(gui) end
+		end
 		gui.Name = "_DPP_".. Main.GetRandomString()
 		-- service already using cloneref
 		if gethui then
@@ -15666,16 +15673,28 @@ Main = (function()
 
 		local entries,entryCount,order = {},0,0
 
+		-- accessories and body parts of any player (or anything worn) are ignored
+		local function onCharacter(part)
+			if part:FindFirstAncestorWhichIsA("Accoutrement") then return true end
+			local current = part
+			while current and current ~= workspace do
+				if current:IsA("Model") and service.Players:GetPlayerFromCharacter(current) then return true end
+				current = current.Parent
+			end
+			return false
+		end
+
 		local function getPath(obj)
 			local path = Explorer.GetInstancePath(obj)
 			return (path:gsub('^game:GetService%("Workspace"%)',"workspace"))
 		end
 
+		-- for touches, obj is the part that has the TouchInterest
 		local function fire(kind,obj)
 			if not obj:IsDescendantOf(game) then return "Gone" end
 			if kind == "TouchInterest" then
 				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-				local part = obj.Parent
+				local part = obj
 				if not firetouchinterest then return "Unsupported" end
 				if not root or not part then return "Failed" end
 				firetouchinterest(root,part,0)
@@ -15697,8 +15716,15 @@ Main = (function()
 		end
 
 		local function record(kind,obj)
-			local entry = entries[obj]
+			-- one entry per type and path, so the same thing is never listed twice
+			local target = obj
+			if kind == "TouchInterest" then target = obj:FindFirstChildOfClass("TouchTransmitter") or obj end
+			local path = getPath(target)
+			local key = kind.."|"..path
+
+			local entry = entries[key]
 			if entry then
+				entry.Obj = obj -- Fire uses the latest one
 				-- same thing again: count it and move it to the top, at most twice a second
 				if os.clock() - entry.Last < 0.5 then return end
 				entry.Last = os.clock()
@@ -15711,14 +15737,12 @@ Main = (function()
 
 			if entryCount >= 100 then return end
 
-			local parentName = obj.Parent and obj.Parent.Name or "nil"
-			local name = obj.Name.." ("..parentName..")"
+			local parentName = target.Parent and target.Parent.Name or "nil"
+			local name = (kind == "TouchInterest" and "TouchInterest" or obj.Name).." ("..parentName..")"
 			local description = kind.." on "..parentName
 			if kind == "ProximityPrompt" then
 				description = description.." | "..obj.ActionText.." "..obj.ObjectText
 			end
-			local path = getPath(obj)
-
 			local frame = Instance.new("Frame")
 			frame.Size = UDim2.new(1,-10,0,80)
 			frame.BackgroundColor3 = theme.Main2
@@ -15734,7 +15758,7 @@ Main = (function()
 
 			local fireButton = newButton(frame,"Fire",UDim2.new(0,6,0,57),UDim2.new(0.5,-9,0,19))
 			fireButton.MouseButton1Click:Connect(function()
-				local ok,result = pcall(fire,kind,obj)
+				local ok,result = pcall(fire,kind,entries[key] and entries[key].Obj or obj)
 				flash(fireButton,ok and result or "Failed","Fire")
 			end)
 
@@ -15745,7 +15769,7 @@ Main = (function()
 			end)
 
 			frame.Parent = list
-			entries[obj] = {Frame = frame, Title = title, Name = name, Count = 1, Last = os.clock()}
+			entries[key] = {Obj = obj, Frame = frame, Title = title, Name = name, Count = 1, Last = os.clock()}
 			entryCount = entryCount + 1
 		end
 
@@ -15765,17 +15789,15 @@ Main = (function()
 		end
 
 		local function watch(obj)
-			if hooked[obj] then return end
-
 			if obj:IsA("TouchTransmitter") then
+				-- hook the part once, even if it has several TouchInterests
 				local part = obj.Parent
-				-- your own tools and body parts don't count
-				if not part or not part:IsA("BasePart") or fromMe(part) then return end
-				hooked[obj] = true
+				if not part or not part:IsA("BasePart") or hooked[part] or onCharacter(part) then return end
+				hooked[part] = true
 				connections[#connections+1] = part.Touched:Connect(function(hit)
-					if fromMe(hit) and not fromMe(part) then pcall(record,"TouchInterest",obj) end
+					if fromMe(hit) and not onCharacter(part) then pcall(record,"TouchInterest",part) end
 				end)
-			elseif obj:IsA("ClickDetector") then
+			elseif obj:IsA("ClickDetector") and not hooked[obj] then
 				hooked[obj] = true
 				local function clicked(who)
 					if who == player then pcall(record,"ClickDetector",obj) end
@@ -15810,6 +15832,218 @@ Main = (function()
 		window.OnDeactivate:Connect(function()
 			-- only stop when really closed, not when the side panel is hidden
 			if window.Closed then stop() end
+		end)
+
+		return window
+	end
+
+	-- Settings app: UI size, colour theme and transparency
+	Main.CreateCustomize = function()
+		local saved = type(Settings.Customize) == "table" and Settings.Customize or {}
+		Settings.Customize = saved
+
+		local themes = {
+			{"Dark",1,1,1}, {"AMOLED",0.3,0.3,0.3}, {"Midnight",0.75,0.85,1.45},
+			{"Purple",1.2,0.8,1.45}, {"Crimson",1.5,0.7,0.7}, {"Forest",0.7,1.35,0.85}
+		}
+		local tints = {}
+		for _,t in ipairs(themes) do tints[t[1]] = t end
+
+		-- only dark grey surfaces are recoloured, text and accents stay as they are
+		local function isSurface(c)
+			local high,low = math.max(c.R,c.G,c.B),math.min(c.R,c.G,c.B)
+			return high - low < 0.03 and high < 0.45
+		end
+
+		local function tint(c)
+			if not isSurface(c) then return c end
+			local t = tints[DexUI.Theme]
+			return Color3.new(math.min(1,c.R*t[2]),math.min(1,c.G*t[3]),math.min(1,c.B*t[4]))
+		end
+
+		-- remembers what Dex itself set, so every change can be undone
+		local records = setmetatable({},{__mode = "k"})
+
+		-- Roblox stores these with less precision than Lua, so compare with some slack
+		local function differs(a,b)
+			if a == nil or b == nil then return true end
+			if type(a) == "number" then return math.abs(a - b) > 0.0005 end
+			return math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) > 0.002
+		end
+
+		local function applyProp(obj,prop)
+			local record = records[obj]
+			local value = obj[prop]
+			if differs(value,record.Applied[prop]) then
+				record.Original[prop] = value -- Dex changed it
+			end
+
+			local original = record.Original[prop]
+			local result = original
+			if prop == "BackgroundTransparency" then
+				local colour = record.Original.BackgroundColor3 or obj.BackgroundColor3
+				if isSurface(colour) then result = original + (1 - original) * DexUI.Transparency end
+			else
+				result = tint(original)
+			end
+
+			record.Applied[prop] = result
+			if differs(value,result) then
+				obj[prop] = result
+			end
+		end
+
+		local props = {"BackgroundColor3","BorderColor3","BackgroundTransparency"}
+
+		local function hook(obj)
+			if not obj:IsA("GuiObject") or records[obj] then return end
+			records[obj] = {Original = {}, Applied = {}}
+			for _,prop in ipairs(props) do
+				applyProp(obj,prop)
+				obj:GetPropertyChangedSignal(prop):Connect(function() applyProp(obj,prop) end)
+			end
+		end
+
+		local watched = {}
+		local function watch(gui)
+			if watched[gui] then return end
+			watched[gui] = true
+			gui.DescendantAdded:Connect(hook)
+			for _,obj in ipairs(gui:GetDescendants()) do hook(obj) end
+		end
+
+		local function applyColours()
+			-- nothing is touched until a non-default look is picked
+			if not DexUI.Watch then
+				if DexUI.Theme == "Dark" and DexUI.Transparency == 0 then return end
+				DexUI.Watch = watch
+				for gui in next,DexUI.Guis do watch(gui) end
+				return
+			end
+			for obj in next,records do
+				for _,prop in ipairs(props) do applyProp(obj,prop) end
+			end
+		end
+
+		local function getScale(parent)
+			local scale = parent:FindFirstChild("DexScale")
+			if not scale then
+				scale = Instance.new("UIScale")
+				scale.Name = "DexScale"
+				scale.Parent = parent
+			end
+			return scale
+		end
+
+		-- zooms what is inside a window, so docking, dragging and resizing keep working
+		local function scaleWindow(window)
+			if window.NoScale then return end
+			local content = window.GuiElems.Content
+			local s = DexUI.Scale
+			content.Size = UDim2.new(1/s,0,1/s,-20/s)
+			getScale(content).Scale = s
+		end
+
+		local function applyScale()
+			-- the code editor places its cursor by pixels, so it is left alone
+			if ScriptViewer.Window then ScriptViewer.Window.NoScale = true end
+			DexUI.ScaleWindow = scaleWindow
+			for _,window in ipairs(DexUI.Windows) do pcall(scaleWindow,window) end
+			if Main.MainGui then getScale(Main.MainGui.OpenButton).Scale = DexUI.Scale end
+			task.defer(function()
+				pcall(Explorer.UpdateView)
+				pcall(Explorer.Refresh)
+			end)
+		end
+
+		DexUI.Theme = tints[saved.Theme] and saved.Theme or "Dark"
+		DexUI.Scale = math.clamp(tonumber(saved.Scale) or 1, 0.8, 1.3)
+		DexUI.Transparency = math.clamp(tonumber(saved.Transparency) or 0, 0, 0.6)
+
+		local window = Lib.Window.new()
+		window:SetTitle("UI Settings")
+		window:Resize(300,330)
+
+		local list = Instance.new("ScrollingFrame")
+		list.Size = UDim2.new(1,0,1,0)
+		list.BackgroundTransparency = 1
+		list.BorderSizePixel = 0
+		list.CanvasSize = UDim2.new(0,0,0,0)
+		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		list.ScrollBarThickness = 8
+		list.Parent = window.GuiElems.Content
+
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0,4)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = list
+
+		local order = 0
+		local function section(title,key,options,apply)
+			order = order + 1
+			local label = Instance.new("TextLabel")
+			label.Size = UDim2.new(1,-10,0,20)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.SourceSansBold
+			label.TextSize = 15
+			label.TextColor3 = Settings.Theme.Text
+			label.Text = title
+			label.LayoutOrder = order
+			label.Parent = list
+
+			order = order + 1
+			local holder = Instance.new("Frame")
+			holder.Size = UDim2.new(1,-10,0,math.ceil(#options/3)*24)
+			holder.BackgroundTransparency = 1
+			holder.LayoutOrder = order
+			holder.Parent = list
+
+			local grid = Instance.new("UIGridLayout")
+			grid.CellSize = UDim2.new(0.333,-4,0,20)
+			grid.CellPadding = UDim2.new(0,4,0,4)
+			grid.SortOrder = Enum.SortOrder.LayoutOrder
+			grid.Parent = holder
+
+			local buttons = {}
+			local function mark()
+				for i,option in ipairs(options) do
+					buttons[i].Text = (DexUI[key] == option[2] and "> " or "")..option[1]
+				end
+			end
+
+			for i,option in ipairs(options) do
+				local button = Instance.new("TextButton")
+				button.BackgroundColor3 = Settings.Theme.Button
+				button.BorderSizePixel = 0
+				button.Font = Enum.Font.SourceSans
+				button.TextSize = 14
+				button.TextColor3 = Settings.Theme.Text
+				button.LayoutOrder = i
+				button.Parent = holder
+				buttons[i] = button
+				button.MouseButton1Click:Connect(function()
+					DexUI[key] = option[2]
+					saved[key] = option[2]
+					mark()
+					apply()
+					if Main.SaveCurrentSettings then pcall(Main.SaveCurrentSettings) end
+				end)
+			end
+			mark()
+		end
+
+		section("UI size","Scale",{{"80%",0.8},{"90%",0.9},{"100%",1},{"115%",1.15},{"130%",1.3}},applyScale)
+
+		local themeOptions = {}
+		for i,t in ipairs(themes) do themeOptions[i] = {t[1],t[1]} end
+		section("Theme","Theme",themeOptions,applyColours)
+
+		section("Transparency","Transparency",{{"Off",0},{"15%",0.15},{"30%",0.3},{"45%",0.45},{"60%",0.6}},applyColours)
+
+		-- restore the saved look once the rest of the menu exists
+		task.defer(function()
+			if DexUI.Scale ~= 1 then applyScale() end
+			applyColours()
 		end)
 
 		return window
@@ -15947,6 +16181,8 @@ Main = (function()
 		end})
 
 		Main.CreateApp({Name = "Detector", IconMap = Explorer.ClassIcons, Icon = "ProximityPrompt", Window = Main.CreateDetector()})
+
+		Main.CreateApp({Name = "Settings", IconMap = Explorer.ClassIcons, Icon = "Configuration", Window = Main.CreateCustomize()})
 
 		Main.CreateApp({Name = "Notepad", IconMap = Main.LargeIcons, Icon = "Script_Viewer", Window = ScriptViewer.Window})
 

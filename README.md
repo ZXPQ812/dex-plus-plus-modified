@@ -30,6 +30,11 @@ Opens a window that lists every **TouchInterest**, **ClickDetector** and **Proxi
 - **Fire** sets it off again (your executor needs the matching fire function).
 - **Copy Path** copies its path.
 - It detects only while the window is open.
+- Player accessories and body parts are ignored.
+- Things with the same type and path share one entry.
+
+### Settings
+Change the **UI size** (zooms window contents), **theme** and **transparency**. Your choices are saved if your executor supports files.
 
 ## How to use
 
@@ -40,7 +45,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/ZXPQ812/dex-plus-plus
 ```
 
 2. Click the **Dex++** button at the top of the screen.
-3. Toggle **Anti-Remove Assets**, **Visualiser** or **Detector** in the app menu.
+3. Toggle **Anti-Remove Assets**, **Visualiser**, **Detector** or **Settings** in the app menu.
 
 ## Limitations
 
