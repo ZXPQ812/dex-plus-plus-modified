@@ -189,9 +189,6 @@ PinImage = Instance.new("ImageLabel")
 Tooltip = Instance.new("Frame")
 Title_3 = Instance.new("TextLabel")
 Description = Instance.new("TextLabel")
-IntroBackground = Instance.new("Frame")
-Logo = Instance.new("ImageLabel")
-Credits = Instance.new("TextBox")
 KeybindsFrame = Instance.new("Frame")
 Close = Instance.new("TextButton")
 Add = Instance.new("TextButton")
@@ -745,37 +742,6 @@ Description.TextTransparency = 0.1
 Description.TextWrapped = true
 Description.ZIndex = 10
 table.insert(text1,Description)
-
-IntroBackground.Name = "IntroBackground"
-IntroBackground.Parent = Holder
-IntroBackground.Active = true
-IntroBackground.BackgroundColor3 = Color3.fromRGB(36, 36, 37)
-IntroBackground.BorderSizePixel = 0
-IntroBackground.Position = UDim2.new(0, 0, 0, 45)
-IntroBackground.Size = UDim2.new(0, 250, 0, 175)
-IntroBackground.ZIndex = 10
-
-Logo.Name = "Logo"
-Logo.Parent = Holder
-Logo.BackgroundTransparency = 1
-Logo.BorderSizePixel = 0
-Logo.Position = UDim2.new(0, 125, 0, 127)
-Logo.Size = UDim2.new(0, 10, 0, 10)
-Logo.Image = getcustomasset("infiniteyield/assets/logo.png")
-Logo.ImageTransparency = 0
-Logo.ZIndex = 10
-
-Credits.Name = "Credits"
-Credits.Parent = Holder
-Credits.BackgroundTransparency = 1
-Credits.BorderSizePixel = 0
-Credits.Position = UDim2.new(0, 0, 0.9, 30)
-Credits.Size = UDim2.new(0, 250, 0, 20)
-Credits.Font = Enum.Font.SourceSansLight
-Credits.FontSize = Enum.FontSize.Size14
-Credits.Text = "Edge // Zwolf // Moon // Toon // Peyton // ATP"
-Credits.TextColor3 = Color3.new(1, 1, 1)
-Credits.ZIndex = 10
 
 KeybindsFrame.Name = "KeybindsFrame"
 KeybindsFrame.Parent = Settings
@@ -14199,18 +14165,83 @@ end)
 
 task.spawn(function()
     task.wait()
+    Holder.Visible = false
+
+    local loading
     pcall(function()
-        Credits:TweenPosition(UDim2.new(0, 0, 0.9, 0), "Out", "Quart", 0.2)
-        Logo:TweenSizeAndPosition(UDim2.new(0, 175, 0, 175), UDim2.new(0, 37, 0, 45), "Out", "Quart", 0.3)
-        task.wait(1)
-        local OutInfo = TweenInfo.new(1.6809, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-        TweenService:Create(Logo, OutInfo, {ImageTransparency = 1}):Play()
-        TweenService:Create(IntroBackground, OutInfo, {BackgroundTransparency = 1}):Play()
-        Credits:TweenPosition(UDim2.new(0, 0, 0.9, 30), "Out", "Quart", 0.2)
-        task.wait(0.2)
+        -- black box with a dark gray outline, in the middle of the screen
+        loading = Instance.new("Frame")
+        loading.Name = randomString()
+        loading.AnchorPoint = Vector2.new(0.5, 0.5)
+        loading.Position = UDim2.new(0.5, 0, 0.5, 0)
+        loading.Size = UDim2.new(0, 220, 0, 190)
+        loading.BackgroundColor3 = Color3.new(0, 0, 0)
+        loading.BorderSizePixel = 0
+        loading.ZIndex = 100
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 35)
+        corner.Parent = loading
+
+        local outline = Instance.new("UIStroke")
+        outline.Color = Color3.fromRGB(70, 70, 70)
+        outline.Thickness = 4
+        outline.Parent = loading
+
+        local title = Instance.new("TextLabel")
+        title.AnchorPoint = Vector2.new(0.5, 0.5)
+        title.Position = UDim2.new(0.5, 0, 0.27, 0)
+        title.Size = UDim2.new(1, 0, 0, 34)
+        title.BackgroundTransparency = 1
+        title.Font = Enum.Font.GothamBold
+        title.Text = "Loading"
+        title.TextSize = 28
+        title.TextColor3 = Color3.new(1, 1, 1)
+        title.ZIndex = 101
+        title.Parent = loading
+
+        -- spinner: a ring that fades out on one side, turning forever
+        local spinner = Instance.new("Frame")
+        spinner.AnchorPoint = Vector2.new(0.5, 0.5)
+        spinner.Position = UDim2.new(0.5, 0, 0.65, 0)
+        spinner.Size = UDim2.new(0, 56, 0, 56)
+        spinner.BackgroundTransparency = 1
+        spinner.ZIndex = 101
+        spinner.Parent = loading
+
+        local round = Instance.new("UICorner")
+        round.CornerRadius = UDim.new(1, 0)
+        round.Parent = spinner
+
+        local ring = Instance.new("UIStroke")
+        ring.Color = Color3.new(1, 1, 1)
+        ring.Thickness = 6
+        ring.Parent = spinner
+
+        local fade = Instance.new("UIGradient")
+        fade.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(0.5, 0.35),
+            NumberSequenceKeypoint.new(1, 1)
+        })
+        fade.Parent = ring
+
+        -- pop up from 0 to full size
+        local scale = Instance.new("UIScale")
+        scale.Scale = 0
+        scale.Parent = loading
+        loading.Parent = PARENT
+
+        TweenService:Create(fade, TweenInfo.new(0.9, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Rotation = 360}):Play()
+        TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+        task.wait(2.5)
+
+        -- shrink away
+        TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Scale = 0}):Play()
+        task.wait(0.3)
     end)
-    Logo:Destroy()
-    Credits:Destroy()
-    IntroBackground:Destroy()
+
+    if loading then loading:Destroy() end
+    Holder.Visible = true
     minimizeHolder()
 end)
